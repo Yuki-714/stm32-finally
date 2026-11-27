@@ -3,10 +3,14 @@
 
 /* 地图上选 MODE_TRACK；空地选 MODE_FOLLOW 或 MODE_AVOID。
  * MODE_AVOID_STOP 为额外的停车等待策略；MODE_MEASURE 仅测距。 */
-#define CONTROL_DEFAULT_MODE MODE_TRACK  //循迹
+#ifndef CONTROL_DEFAULT_MODE
+//#define CONTROL_DEFAULT_MODE MODE_TRACK  //循迹
 //#define CONTROL_DEFAULT_MODE MODE_FOLLOW  //跟随
 //#define CONTROL_DEFAULT_MODE MODE_AVOID //转向避障
 //#define CONTROL_DEFAULT_MODE MODE_AVOID_STOP //遇障只停车，移开后继续
+//#define CONTROL_DEFAULT_MODE MODE_WIFI_TEST //联网测试，停车
+#define CONTROL_DEFAULT_MODE MODE_WIFI_REMOTE //无线遥控
+#endif
 
 
 /* 跟随：20~30 cm 停车，远则前进，近则倒车；距离单位 mm。 */

@@ -726,6 +726,46 @@
               <FilePath>.\Hardware\ControlConfig.h</FilePath>
             </File>
             <File>
+              <FileName>ESP8266.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\ESP8266.c</FilePath>
+            </File>
+            <File>
+              <FileName>ESP8266.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\ESP8266.h</FilePath>
+            </File>
+            <File>
+              <FileName>WifiUart.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\WifiUart.c</FilePath>
+            </File>
+            <File>
+              <FileName>WifiUart.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\WifiUart.h</FilePath>
+            </File>
+            <File>
+              <FileName>WifiConfig.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\WifiConfig.h</FilePath>
+            </File>
+            <File>
+              <FileName>RemoteControl.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\RemoteControl.c</FilePath>
+            </File>
+            <File>
+              <FileName>RemoteControl.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\RemoteControl.h</FilePath>
+            </File>
+            <File>
+              <FileName>RemoteConfig.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\RemoteConfig.h</FilePath>
+            </File>
+            <File>
               <FileName>Control.h</FileName>
               <FileType>5</FileType>
               <FilePath>.\Hardware\Control.h</FilePath>

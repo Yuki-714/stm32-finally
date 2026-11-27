@@ -2,6 +2,8 @@
 #include "HCSR04.h"
 #include "Car.h"
 #include "Track.h"
+#include "ESP8266.h"
+#include "RemoteControl.h"
 
 volatile uint8_t g_control_mode = CONTROL_DEFAULT_MODE;
 volatile uint8_t g_control_restart;
@@ -26,13 +28,14 @@ static void SetPhase(uint8_t phase, uint32_t now)
 
 void Control_Init(uint8_t mode)
 {
-    if (mode > MODE_TRACK)
+    if (mode > MODE_WIFI_REMOTE)
         mode = MODE_MEASURE;
     g_control_mode = mode;
     previous_mode = mode;
     g_control_restart = 0;
     mode_started_ms = HCSR04_Millis();
     last_control_ms = mode_started_ms;
+    RemoteControl_Init(mode_started_ms);
     wait_new_sample = 1;
     obstacle_latched = 0;
     SetPhase(AVOID_CRUISE, mode_started_ms);
@@ -175,6 +178,20 @@ void Control_Task(void)
     if (g_control_mode == MODE_TRACK)
     {
         Track_Process();
+        return;
+    }
+
+    if (g_control_mode == MODE_WIFI_TEST)
+    {
+        Car_Stop();
+        return;
+    }
+
+    if (g_control_mode == MODE_WIFI_REMOTE)
+    {
+        RemoteOutput output = RemoteControl_Update(g_wifi_connected, now);
+        Car_SetMotorSpeeds(output.motor[0], output.motor[1],
+                           output.motor[2], output.motor[3]);
         return;
     }
 

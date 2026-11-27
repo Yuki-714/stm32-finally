@@ -100,3 +100,20 @@ void Car_SetSpeed(int16_t left, int16_t right)
     Motor2_SetSpeed(right_dir, right_speed);
     Motor3_SetSpeed(right_dir, right_speed);
 }
+
+/* Independent signed speeds for the wireless mecanum mode. */
+static void SetMotor(void (*set_speed)(uint8_t, uint16_t), int16_t speed)
+{
+    if (speed > 1000) speed = 1000;
+    else if (speed < -1000) speed = -1000;
+    set_speed(speed >= 0 ? MOTOR_FORWARD : MOTOR_REVERSE,
+              (uint16_t)(speed >= 0 ? speed : -speed));
+}
+
+void Car_SetMotorSpeeds(int16_t m1, int16_t m2, int16_t m3, int16_t m4)
+{
+    SetMotor(Motor1_SetSpeed, m1);
+    SetMotor(Motor2_SetSpeed, m2);
+    SetMotor(Motor3_SetSpeed, m3);
+    SetMotor(Motor4_SetSpeed, m4);
+}

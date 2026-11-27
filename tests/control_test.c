@@ -3,13 +3,19 @@
 #include "Control.h"
 #include "HCSR04.h"
 #include "Track.h"
+#include "RemoteControl.h"
+#include "RemoteConfig.h"
 
 volatile HCSR04_Data g_hcsr04;
+volatile uint8_t g_wifi_connected;
 static uint32_t now;
 static int16_t left, right;
+static int16_t motors[4];
 static uint8_t line;
 uint32_t HCSR04_Millis(void) { return now; }
-void Car_Stop(void) { left = right = 0; }
+void Car_Stop(void) { left = right = 0; for (unsigned i = 0; i < 4; ++i) motors[i] = 0; }
+void Car_SetMotorSpeeds(int16_t a, int16_t b, int16_t c, int16_t d)
+{ motors[0] = left = a; motors[1] = right = b; motors[2] = c; motors[3] = d; }
 void Car_SetSpeed(int16_t l, int16_t r) { left = l; right = r; }
 void Car_Forward(uint16_t speed) { Car_SetSpeed((int16_t)speed, (int16_t)speed); }
 void Car_TrackLeftSmall(void) { Car_SetSpeed(220, 500); }
@@ -149,6 +155,12 @@ static void mode_isolation_test(void)
     g_hcsr04.valid = 0;
     line = 6; Control_Task(); assert(left == 400 && right == 400);
 
+    g_control_mode = MODE_WIFI_TEST; Control_Task(); stop();
+    for (line = 0; line < 16; ++line) {
+        step(500, 1, 10); stop();
+        step(0, 0, 10); stop();
+    }
+
     g_control_mode = MODE_AVOID; Control_Task(); stop();
     now += 10; Control_Task(); stop();
     step(500, 1, 10); assert(left > 0);
@@ -235,10 +247,43 @@ static void no_target_test(void)
     step(0, 0, 10); stop();
 }
 
+static void wireless_remote_test(void)
+{
+    init(MODE_WIFI_REMOTE);
+    g_wifi_connected = 0;
+    RemoteControl_ReceiveByte('2', now); Control_Task(); stop();
+    g_wifi_connected = 1; Control_Task(); stop();
+    RemoteControl_ReceiveByte('2', now);
+    for (line = 0; line < 16; ++line) {
+        /* Even invalid/stale sonar or all-white IR cannot stop remote driving. */
+        Control_Task();
+        for (unsigned i = 0; i < 4; ++i) assert(motors[i] == REMOTE_MOVE_PWM);
+    }
+    RemoteControl_ReceiveByte('4', now); Control_Task();
+    assert(motors[0] > 0 && motors[1] < 0 && motors[2] > 0 && motors[3] < 0);
+    RemoteControl_ReceiveByte('0', now); Control_Task(); stop();
+    for (unsigned i = 0; i < 4; ++i) assert(motors[i] == 0);
+    RemoteControl_ReceiveByte('2', now); Control_Task();
+    now += REMOTE_COMMAND_TIMEOUT_MS; Control_Task(); stop();
+    assert(g_remote_timed_out);
+    RemoteControl_ReceiveByte('2', now); Control_Task(); assert(left > 0);
+    g_wifi_connected = 0; Control_Task(); stop();
+    g_wifi_connected = 1; Control_Task(); stop();
+    RemoteControl_ReceiveByte('2', now); Control_Task(); assert(left > 0);
+    g_control_mode = MODE_WIFI_TEST; Control_Task(); stop();
+    RemoteControl_ReceiveByte('2', now); Control_Task(); stop();
+    g_control_mode = MODE_WIFI_REMOTE; Control_Task(); stop();
+    Control_Task(); stop(); /* Mode entry requires a fresh command. */
+    RemoteControl_ReceiveByte('2', now); Control_Task(); assert(left > 0);
+    g_control_mode = MODE_TRACK; Control_Task(); stop();
+    line = 6; Control_Task(); assert(left == 400 && right == 400);
+}
+
 int main(void)
 {
     original_tracking_test(); mode_isolation_test();
     follow_test(); stop_avoid_test(); turn_avoid_test(); no_target_test();
+    wireless_remote_test();
     puts("PASS: original tracking, sonar-independent map mode, IR-independent open-ground modes, avoidance, faults, rollover");
     return 0;
 }

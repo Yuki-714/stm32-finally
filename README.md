@@ -1,26 +1,30 @@
-# STM32：地图纯循迹、空地跟随与避障
+# STM32：循迹、跟随、避障与独立无线遥控
 
 STM32F103C8T6，STM32 标准外设库，Keil ARM Compiler 5。
-三项功能分别运行：地图上只循迹；空地上选择跟随或避障。
+各模式独立运行：地图上只循迹；空地上选择跟随、避障或无线遥控。
+当前源码默认 `MODE_WIFI_REMOTE`，上电停车，联网后等待手机运动指令。
 
 ## 选择模式
 
 在 `Hardware/ControlConfig.h` 修改这一行，重新编译并下载：
 
 ```c
-#define CONTROL_DEFAULT_MODE MODE_TRACK
+#define CONTROL_DEFAULT_MODE MODE_WIFI_REMOTE
 ```
 
 | 配置值 | 编号 | 用途 |
 | --- | --- | --- |
-| `MODE_TRACK` | 4 | 默认：地图纯循迹，按用户原来的程序运行 |
+| `MODE_TRACK` | 4 | 地图纯循迹，按用户原来的程序运行 |
 | `MODE_FOLLOW` | 1 | 空地跟随，保持20~30 cm |
 | `MODE_AVOID` | 3 | 空地转向避障，遇障停车、右转、重新测距、清空后前进 |
 | `MODE_AVOID_STOP` | 2 | 空地停车避障，等障碍移开后继续前进 |
 | `MODE_MEASURE` | 0 | 只测距，电机停止 |
+| `MODE_WIFI_TEST` | 5 | ESP-01S联网与回显测试，电机停止 |
+| `MODE_WIFI_REMOTE` | 6 | 当前默认：独立无线遥控，指令超时或断线停车 |
 
 Keil 调试时也可以修改 `g_control_mode` 切换，切换瞬间先停车。
-空地模式切换后等待新测量；地图纯循迹直接按探头状态运行。
+跟随/避障模式切换后等待新测量；地图纯循迹直接按探头状态运行。
+无线遥控不读取红外或超声波结果，每次进入都停车等待新指令。
 
 ## 地图纯循迹
 
@@ -68,6 +72,185 @@ Keil 调试时也可以修改 `g_control_mode` 切换，切换瞬间先停车。
 单个前向超声波不能探测车侧，转弯测试应有足够空间。
 
 `MODE_AVOID_STOP`：≤20 cm停车，20~30 cm保持原状态，≥30 cm或明确无目标后继续直行。
+
+## ESP-01S 联网测试
+
+已加入独立的 `MODE_WIFI_TEST`（编号5），只进行联网和回显，小车电机保持停车。
+原循迹、跟随、避障的逻辑保留。进入非Wi-Fi模式后会关闭STM32的Wi-Fi串口任务；
+这不会切断模块电源，模块本身可能继续广播热点。再次进入测试模式会重新初始化模块。
+
+网络关系：手机/电脑连ESP热点，手机/电脑开TCP Server，ESP作为TCP客户端连接它。
+
+配置入口：`Hardware/WifiConfig.h`：
+
+```c
+#define WIFI_AP_SSID       "ESP01_CAR"
+#define WIFI_AP_PASSWORD   "12345678"
+#define WIFI_SERVER_IP     "192.168.4.2"
+#define WIFI_SERVER_PORT   8080
+#define WIFI_UART_BAUD     115200u
+```
+
+`WIFI_SERVER_IP` 必须是手机/电脑连接此热点后得到的实际IP。
+它不是ESP自身的IP，也不是手机移动网络或家里Wi-Fi的IP。
+不要直接把示例192.168.4.2当成每个接收设备固定使用的地址。
+
+使用ST-Link直接下载工程时，打开根目录 `WiFiTest.uvprojx`。
+此工程与原工程共享源码，独立输出到 `Objects/WiFiKeil/`，编译选项固定MODE_WIFI_TEST，
+无需依赖ControlConfig.h当前勾选的默认模式。Keil中编译后直接点Download下载AXF，
+然后复位运行。已复制本机现有的ST-Link调试设置；换电脑时按实际探针重新选择。
+普通 `Project.uvprojx` 继续由原来的ControlConfig.h选择功能。
+
+其他两种编译方式：
+
+- 在 `ControlConfig.h` 将唯一启用的 `CONTROL_DEFAULT_MODE` 改为 `MODE_WIFI_TEST`，
+  用Keil编译，下载 `Objects/Project.hex`。
+- 保持源文件中的默认模式，运行 `./scripts/build-wifi.ps1`。
+  它调用本机Keil ARM Compiler 5，使用编译宏生成 `Objects/WifiTest/WifiTest.hex`，不改保存的默认模式。
+  常规 `Project.hex` 仍对应正常工程的默认模式。
+
+操作顺序：
+
+1. 断电，按指导书图2.2插入ESP-01S；蓝牙模块拔下，两者共用USART1。
+2. 下载Wi-Fi测试固件，再给小车上电。模块应运行兼容的ESP8266 AT固件。
+3. 手机/电脑连接 `ESP01_CAR`，密码 `12345678`。显示无法上网时保持此连接。
+4. 查看该连接的实际IP；若与配置不同，修改 `WIFI_SERVER_IP` 后重新编译下载并核对地址。
+5. 网络调试助手选择 **TCP Server**，在ESP热点对应的网卡监听 **8080**。
+   电脑若提示防火墙授权，允许此工具的入站连接。
+6. 程序自动尝试连接，TCP失败后每次等待3秒再试，无需按K1。
+7. 服务器收到 `hello!!! I am ESP-01S` 表示TCP发送测试通过。
+8. 发文本 `hello`，收到 `RX:hello` 表示双向通信通过。所有内容都只做回显测试，不驱动车轮。
+
+如果未检测到ESP回复，先检查接线、供电和实际AT波特率。
+截图中的9600并不适用于所有模块；这里默认115200，需要与手中模块一致。
+仅看到Wi-Fi热点或TCP Server开始监听，不能视为TCP连接已成功。
+
+硬件串口：STM32 PA9(TX)接ESP RXD，PA10(RX)接ESP TXD，3.3V逻辑并共地。
+USART1使用收发中断及FIFO，不占用原电机的TIM2/TIM4，也不新增定时器。
+毫秒计时复用现有SysTick。网络超时通过主循环状态机处理，没有长延时等待。
+
+实现文件：
+
+- `Hardware/ESP8266.c/.h`：AT回复检查、热点配置、TCP连接、超时重试及回显。
+- `Hardware/WifiUart.c/.h`：USART1引脚、波特率和收发中断。
+- `Hardware/WifiConfig.h`：热点、密码、接收设备IP及端口。
+- `User/main.c`：独立模式的启动、轮询和停止。
+
+采用ESP-AT普通收发模式：发送使用 `AT+CIPSEND=<长度>`，接收解析 `+IPD,<长度>:数据`。
+它保持指导书的AP+TCP客户端连接方式，并按长度区分网络数据与AT状态回复。
+网络数据里的 `CLOSED`、`ERROR`、`ready` 不会被误判成模块状态。
+每个接收帧最多在Watch中保存并回显前64字节，接收字节数记录整个帧；
+高频连续帧可能合并或只回显部分内容，这是连通性测试程序，不提供消息逐条确认协议。
+参考：[乐鑫ESP8266 TCP/IP AT示例](https://docs.espressif.com/projects/esp-at/en/release-v2.2.0.0_esp8266/AT_Command_Examples/TCP-IP_AT_Examples.html)。
+
+AT配置顺序：先留出串口静默时间，发 `+++` 尝试退出旧透传，再等静默时间；
+补发 `\r\n` 结束可能残留的命令行，等待100 ms，发 `AT` 并确认 `OK`，
+再执行 `AT+RST` → 等待 `ready` → `ATE0` → `AT+CWMODE=2` →
+`AT+CWSAP=...` → `AT+CIPMUX=0` → `AT+CIPMODE=0` → `AT+CIPSTART=...`。
+如果复位后没有收到 `ready`，程序会再用 `AT/OK` 检查模块是否已就绪，
+收到OK才继续配置热点。不会因为缺少一个启动提示就一直无法进入配置阶段。
+每一步按返回的OK/ready判断，TCP连接同时检查CONNECT和OK，发送检查提示符和SEND OK。
+ESP8266启动ROM的74880波特率乱码只在启动阶段忽略，正常通信阶段串口错误会报告。
+
+Keil Watch：
+
+| 变量 | 含义 |
+| --- | --- |
+| `g_wifi_ap_ready` | 1：AT热点配置流程完成 |
+| `g_wifi_connected` | 1：TCP已连接；收到实际测试消息后再确认收发成功 |
+| `g_wifi_state` | 联网状态，枚举名见ESP8266.h |
+| `g_wifi_error` | 0无错误，1超时，2AT指令错误，3TCP失败，4串口接收异常，5发送队列满，6协议/帧异常 |
+| `g_wifi_last_command` | 最近发送的AT命令 |
+| `g_wifi_last_response` | 最近收到的模块状态行 |
+| `g_wifi_rx_bytes` | 网络有效载荷的累计接收字节数 |
+| `g_wifi_rx_length` | 最近一个完整接收帧的长度 |
+| `g_wifi_rx_text` | 最近接收帧的前64字节，文本可直接查看 |
+
+PC测试增加了真实ESP状态机的初始化、分段回波、长度分帧、断线重连、启动乱码、
+错误和计时回绕场景；串口测试运行实际USART1驱动并替换寄存器接口，覆盖FIFO回绕、
+溢出和错误标志。硬件射频连接、模块AT固件兼容性和实车收发仍需按上面的步骤验证。
+
+### 手机搜不到ESP01_CAR时
+
+先检查下载的HEX是否重新编译成MODE_WIFI_TEST。仅修改并保存ControlConfig.h，
+不会改变已生成HEX中的上电模式。Project.hex随普通工程编译时的配置决定，
+脚本生成的Objects/WifiTest/WifiTest.hex固定为联网测试模式。
+烧录后BOOT0设0并复位，给模块留出约15~20秒启动和配置时间。
+
+热点尚未出现时，WIFI_SERVER_IP、TCP Server端口和手机App都还不影响热点创建。
+若更新固件后仍无热点，检查ESP模块是否供电、方向是否正确、是否运行AT固件、
+模块波特率是否与WIFI_UART_BAUD一致。拔下共用USART1的蓝牙模块；
+如果使用接PA9/PA10的USB转串口烧录，运行时断开适配器TX/RX线，避免和ESP争用串口。
+
+有调试器时查看g_control_mode（应为5）、g_wifi_state、g_wifi_error、
+g_wifi_last_command、g_wifi_last_response。需要提供这些运行读数，才能进一步区分
+程序没有进入联网模式、模块无回复、AT参数被拒绝等问题；编译通过不能证明热点已实际发出。
+
+## 独立无线遥控（MODE_WIFI_REMOTE，编号6）
+
+用Keil打开根目录 **`WiFiRemote.uvprojx`**，Rebuild后用ST-Link直接Download，复位运行。
+此工程固定编译为 `MODE_WIFI_REMOTE`，输出 `Objects/WiFiRemote/WiFiRemote.axf` 和同名HEX。
+`WiFiTest.uvprojx` 仍固定为停车回显测试，不能用于开车。
+普通 `Project.uvprojx` 由 `ControlConfig.h` 决定；当前默认已切到遥控模式。
+源文件共享，不需要另复制一套循迹/电机代码。
+
+沿用已成功的网络配置：手机连接 `ESP01_CAR`（密码 `12345678`），
+网络调试助手开 **TCP服务端**，在手机的 **192.168.4.2:8080** 监听。
+如果手机实际分配的IP改变，按 `WifiConfig.h` 更新服务端IP并重新编译。
+看到来自ESP的连接和问候后，在“写数据”窗口选 **ASCII文本发送**，
+关闭“追加回车/换行”，一次发送一个字符。接收区也可切换ASCII以查看 `RX:2` 等回显。
+
+| ASCII字符 | 动作 | 对应HEX字节 |
+| --- | --- | --- |
+| `2` | 前进 | `32` |
+| `8` | 后退 | `38` |
+| `4` | 左平移 | `34` |
+| `6` | 右平移 | `36` |
+| `1` | 原地左转（俯视逆时针） | `31` |
+| `3` | 原地右转（俯视顺时针） | `33` |
+| `0` | 停车 | `30` |
+
+采用《实验5》正文第27页的指令表；文末示例出现的前后方向冲突，按该表统一。
+其他字节也停车，`hello`、空格、CR/LF都不会作为运动命令。
+如果用HEX发送，前进应写 `32`，不要写 `02`。
+
+单次运动指令最多保持 **1000 ms**，超时后停车。
+需要持续运动时，每 **200 ms** 重复发送当前动作；停止重复后最多1秒停车。
+App支持循环发送时设周期200 ms，停止时先关闭循环，再发送 `0`。
+也可以设置“前进2、后退8、左移4、右移6、左转1、右转3、停止0”七个自定义按键。
+若按键只支持单次发送，小车每次动作最多1秒。不要同时运行两个不同方向的循环发送。
+
+收到TCP断开、模块重启或串口故障后停车；未及时收到断开通知时由上述1秒超时停车。
+重新连接或切回遥控模式不会恢复旧动作，必须发送新运动指令。
+只解析已连接的 `+IPD` 数据部分，AT回复、IP地址、端口中的数字不会驱动车轮。
+遥控不自动跟随或避障；需要这些功能时选择对应独立模式。
+
+`Hardware/RemoteConfig.h` 集中设置遥控参数：直行/平移PWM400、旋转PWM400、超时1000 ms。
+按《实验2》正文第16页图2.10及第23~24页动作方向表，
+标准编号为 **1左后、2右后、3右前、4左前**。对应有符号PWM如下：
+
+| 动作 | 电机1 | 电机2 | 电机3 | 电机4 |
+| --- | --- | --- | --- | --- |
+| 前进 | + | + | + | + |
+| 后退 | - | - | - | - |
+| 左平移 | + | - | + | - |
+| 右平移 | - | + | - | + |
+| 左转 | - | + | + | - |
+| 右转 | + | - | - | + |
+
+实车电机接线位置尚未确认。首次下载后先架空，分别发送单次指令并用 `0` 停车，
+核对各轮方向、四轮合力方向和停止效果，再放到空地测试。
+如实际编号不同，只修改 `RemoteConfig.h` 的四个电机位置宏；
+原 `Motor.c` 引脚/极性、`Track.c` 以及原有循迹控制函数没有修改。
+
+Keil Watch可查看 `g_control_mode`（6）、`g_wifi_connected`、`g_remote_command`、
+`g_remote_active`、`g_remote_timed_out`、`g_remote_last_command_ms` 和 `g_remote_pwm[4]`。
+`g_remote_command` 保存ASCII字节，例如前进为十进制50/十六进制0x32；
+`g_remote_pwm` 按实际电机编号1~4保存本轮输出。
+
+PC测试包含六种动作、所有非运动字节停车、超时边界、持续刷新、断线重连、
+毫秒计时回绕、AT/数据隔离、超出64字节回显限制后的停车指令、
+实际四电机接口和原有功能回归。PC测试与Keil编译不代表实车方向已经验证。
 
 ## 接线与资源
 
@@ -117,7 +300,7 @@ Keil Watch：
 当前源码按8MHz外部晶振配置72MHz系统时钟，应与实际板卡一致。
 初次先架空车轮确认方向，再放到地面测试。
 
-- 默认地图模式：不接超声波，检查居中、左右偏离、丢线找线和移回黑线恢复。
+- 地图模式：不接超声波，检查居中、左右偏离、丢线找线和移回黑线恢复。
 - 空地跟随：地面全白，25 cm停、50 cm前进、15 cm后退、≤10 cm停。
 - 空地转向避障：地面全白，前方放入20 cm内障碍，检查停车、右转、清空后继续前进。
 - 停车避障：20 cm停，25 cm保持停，30 cm继续；断开Echo后停车。
