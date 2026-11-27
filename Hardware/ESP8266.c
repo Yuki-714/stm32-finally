@@ -23,6 +23,8 @@ static uint16_t payload_left, payload_length, payload_saved;
 static uint8_t connect_seen, connect_ok, greeting_pending;
 static uint8_t swallow_prompt_space;
 static WifiReceiveHandler receive_handler;
+static char reply_data[65];
+static uint16_t reply_length;
 
 static void DebugText(volatile char *target, const char *source)
 {
@@ -43,6 +45,7 @@ static void Restart(WifiError error, uint32_t now)
     g_wifi_error = error;
     g_wifi_ap_ready = g_wifi_connected = 0;
     greeting_pending = 0;
+    reply_length = 0;
     payload_left = echo_length = line_length = 0;
     WifiUart_Stop();
     SetState(WIFI_SETUP_RETRY, now);
@@ -53,6 +56,7 @@ static void RetryTCP(WifiError error, uint32_t now)
     g_wifi_error = error;
     g_wifi_connected = 0;
     greeting_pending = 0;
+    reply_length = 0;
     echo_length = payload_left = 0;
     SetState(WIFI_TCP_RETRY, now);
 }
@@ -279,6 +283,7 @@ static void Receive(uint8_t byte, uint32_t now)
 void ESP8266_Init(uint32_t now)
 {
     receive_handler = NULL;
+    reply_length = 0;
     WifiUart_Init();
     g_wifi_ap_ready = g_wifi_connected = 0;
     g_wifi_error = WIFI_ERROR_NONE;
@@ -293,6 +298,7 @@ void ESP8266_Init(uint32_t now)
 void ESP8266_Stop(void)
 {
     receive_handler = NULL;
+    reply_length = 0;
     WifiUart_Stop();
     g_wifi_ap_ready = g_wifi_connected = 0;
     SetState(WIFI_OFF, 0);
@@ -301,6 +307,16 @@ void ESP8266_Stop(void)
 void ESP8266_SetReceiveHandler(WifiReceiveHandler handler)
 {
     receive_handler = handler;
+}
+
+uint8_t ESP8266_QueueReply(const char *text)
+{
+    size_t length = strlen(text);
+    if (!g_wifi_connected || length == 0u || length >= sizeof(reply_data))
+        return 0;
+    memcpy(reply_data, text, length);
+    reply_length = (uint16_t)length;
+    return 1;
 }
 
 void ESP8266_Task(uint32_t now)
@@ -370,6 +386,13 @@ void ESP8266_Task(uint32_t now)
             greeting_pending = 0;
             strcpy(send_data, "hello!!! I am ESP-01S\r\n");
             send_length = (uint16_t)strlen(send_data);
+            StartSend(now);
+        }
+        else if (reply_length != 0u)
+        {
+            memcpy(send_data, reply_data, reply_length);
+            send_length = reply_length;
+            reply_length = 0;
             StartSend(now);
         }
         else if (echo_length != 0u)

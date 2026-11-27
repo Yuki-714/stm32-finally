@@ -10,6 +10,7 @@ volatile uint8_t g_control_restart;
 volatile uint8_t g_avoid_phase;
 
 static uint8_t previous_mode;
+static uint8_t wifi_selected;
 static uint8_t wait_new_sample;
 static uint8_t obstacle_latched;
 static uint8_t recovery_pending;
@@ -32,6 +33,8 @@ void Control_Init(uint8_t mode)
         mode = MODE_MEASURE;
     g_control_mode = mode;
     previous_mode = mode;
+    wifi_selected = 0;
+    Track_Reset();
     g_control_restart = 0;
     mode_started_ms = HCSR04_Millis();
     last_control_ms = mode_started_ms;
@@ -39,6 +42,43 @@ void Control_Init(uint8_t mode)
     wait_new_sample = 1;
     obstacle_latched = 0;
     SetPhase(AVOID_CRUISE, mode_started_ms);
+}
+
+/* Single ASCII commands avoid collisions with the existing numeric keys.
+ * CR/LF and whitespace are separators; they never renew a motion timeout. */
+void Control_ReceiveByte(uint8_t byte, uint32_t now)
+{
+    uint8_t mode;
+    const char *reply;
+    if (!g_wifi_connected)
+        return;
+    switch (byte)
+    {
+    case '\r': case '\n': case ' ': case '\t': return;
+    case 'T': mode = MODE_TRACK; reply = "MODE=TRACK\r\n"; break;
+    case 'F': mode = MODE_FOLLOW; reply = "MODE=FOLLOW\r\n"; break;
+    case 'A': mode = MODE_AVOID; reply = "MODE=AVOID\r\n"; break;
+    case 'P': mode = MODE_AVOID_STOP; reply = "MODE=AVOID_STOP\r\n"; break;
+    case 'S': mode = MODE_MEASURE; reply = "MODE=MEASURE STOP\r\n"; break;
+    case 'W': mode = MODE_WIFI_TEST; reply = "MODE=WIFI_TEST STOP\r\n"; break;
+    case 'M': case '0':
+        mode = MODE_WIFI_REMOTE; reply = "MODE=MANUAL STOP\r\n"; break;
+    case '2': case '8': case '4': case '6': case '1': case '3':
+        /* Mode selection is explicit: numbers cannot interrupt autonomy. */
+        if (g_control_mode == MODE_WIFI_REMOTE)
+            RemoteControl_ReceiveByte(byte, now);
+        return;
+    default:
+        Control_Init(MODE_WIFI_REMOTE);
+        (void)ESP8266_QueueReply("ERR=COMMAND MODE=MANUAL STOP\r\n");
+        return;
+    }
+    /* Repeated automatic-mode keys must not restart sonar/avoidance timers. */
+    if (mode != g_control_mode || mode == MODE_WIFI_REMOTE ||
+        mode == MODE_MEASURE || mode == MODE_WIFI_TEST)
+        Control_Init(mode);
+    wifi_selected = 1;
+    (void)ESP8266_QueueReply(reply);
 }
 
 static int16_t FollowPWM(int32_t error, int16_t maximum)
@@ -167,6 +207,13 @@ void Control_Task(void)
     uint32_t now = HCSR04_Millis();
     uint16_t distance = g_hcsr04.distance_mm;
     uint8_t no_target;
+    /* A remotely selected autonomous mode stops on disconnect. Reconnection
+     * waits in manual mode for a fresh command instead of resuming motion. */
+    if (wifi_selected && !g_wifi_connected)
+    {
+        Control_Init(MODE_WIFI_REMOTE);
+        return;
+    }
     if (g_control_restart || g_control_mode != previous_mode)
     {
         Control_Init(g_control_mode);

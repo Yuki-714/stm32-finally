@@ -34,5 +34,7 @@ void ESP8266_Init(uint32_t now_ms);
 void ESP8266_Task(uint32_t now_ms);
 void ESP8266_Stop(void);
 void ESP8266_SetReceiveHandler(WifiReceiveHandler handler);
+/* Queue the latest short status reply (up to 64 bytes), ahead of RX echo. */
+uint8_t ESP8266_QueueReply(const char *text);
 
 #endif

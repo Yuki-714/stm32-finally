@@ -11,6 +11,11 @@
 #define LAST_RIGHT    2
 static uint8_t LastDirection = LAST_UNKNOWN;
 
+void Track_Reset(void)
+{
+    LastDirection = LAST_UNKNOWN;
+}
+
 void TrackSensor_Init(void)
 {
     GPIO_InitTypeDef gpio;

@@ -26,5 +26,7 @@ extern volatile uint8_t g_avoid_phase;
 
 void Control_Init(uint8_t mode);
 void Control_Task(void);
+/* Connected TCP payload only; called from the main loop, never from IRQ. */
+void Control_ReceiveByte(uint8_t byte, uint32_t now_ms);
 
 #endif

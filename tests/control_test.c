@@ -8,6 +8,7 @@
 
 volatile HCSR04_Data g_hcsr04;
 volatile uint8_t g_wifi_connected;
+uint8_t ESP8266_QueueReply(const char *text) { (void)text; return g_wifi_connected; }
 static uint32_t now;
 static int16_t left, right;
 static int16_t motors[4];
@@ -95,6 +96,9 @@ static void original_tracking_test(void)
     line = 0; step(500, 1, 10); stop();
     line = 4; step(500, 1, 10); assert(left == 220 && right == 500);
     line = 0; step(500, 1, 10); assert(left == 0 && right == 550);
+    Control_Init(MODE_WIFI_REMOTE);
+    Control_Init(MODE_TRACK);
+    line = 0; Control_Task(); stop(); /* No old direction after mode re-entry. */
     line = 15; step(500, 1, 10); assert(left == 400 && right == 400);
     line = 6; step(500, 1, 10); assert(left == 400 && right == 400);
     assert(g_avoid_phase == 0);
