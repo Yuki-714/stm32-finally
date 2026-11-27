@@ -705,6 +705,31 @@
               <FileType>5</FileType>
               <FilePath>.\Hardware\Track.h</FilePath>
             </File>
+            <File>
+              <FileName>HCSR04.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\HCSR04.c</FilePath>
+            </File>
+            <File>
+              <FileName>HCSR04.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\HCSR04.h</FilePath>
+            </File>
+            <File>
+              <FileName>Control.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Hardware\Control.c</FilePath>
+            </File>
+            <File>
+              <FileName>ControlConfig.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\ControlConfig.h</FilePath>
+            </File>
+            <File>
+              <FileName>Control.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Hardware\Control.h</FilePath>
+            </File>
           </Files>
         </Group>
       </Groups>

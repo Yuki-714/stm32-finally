@@ -5,9 +5,9 @@
 
 void Motor_PWM_Init(void)
 {
-    GPIO_InitTypeDef GPIO_InitStructure;
-    TIM_TimeBaseInitTypeDef TIM_TimeBaseInitStructure;
-    TIM_OCInitTypeDef TIM_OCInitStructure;
+    GPIO_InitTypeDef gpio;
+    TIM_TimeBaseInitTypeDef timer;
+    TIM_OCInitTypeDef pwm;
 
     RCC_APB2PeriphClockCmd(
         RCC_APB2Periph_GPIOA |
@@ -33,20 +33,20 @@ void Motor_PWM_Init(void)
         GPIO_Pin_8 | GPIO_Pin_9
     );
 
-    GPIO_InitStructure.GPIO_Mode = GPIO_Mode_AF_PP;
-    GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+    gpio.GPIO_Mode = GPIO_Mode_AF_PP;
+    gpio.GPIO_Speed = GPIO_Speed_50MHz;
 
-    GPIO_InitStructure.GPIO_Pin =
+    gpio.GPIO_Pin =
         GPIO_Pin_0 | GPIO_Pin_1 |
         GPIO_Pin_2 | GPIO_Pin_3;
 
-    GPIO_Init(GPIOA, &GPIO_InitStructure);
+    GPIO_Init(GPIOA, &gpio);
 
-    GPIO_InitStructure.GPIO_Pin =
+    gpio.GPIO_Pin =
         GPIO_Pin_6 | GPIO_Pin_7 |
         GPIO_Pin_8 | GPIO_Pin_9;
 
-    GPIO_Init(GPIOB, &GPIO_InitStructure);
+    GPIO_Init(GPIOB, &gpio);
 
     TIM_DeInit(TIM2);
     TIM_DeInit(TIM4);
@@ -54,48 +54,33 @@ void Motor_PWM_Init(void)
     TIM_InternalClockConfig(TIM2);
     TIM_InternalClockConfig(TIM4);
 
-    TIM_TimeBaseStructInit(&TIM_TimeBaseInitStructure);
+    TIM_TimeBaseStructInit(&timer);
 
-    TIM_TimeBaseInitStructure.TIM_ClockDivision =
-        TIM_CKD_DIV1;
+    timer.TIM_ClockDivision = TIM_CKD_DIV1;
+    timer.TIM_CounterMode = TIM_CounterMode_Up;
+    timer.TIM_Period = MOTOR_PWM_MAX - 1;
+    timer.TIM_Prescaler = 720 - 1;
+    timer.TIM_RepetitionCounter = 0;
 
-    TIM_TimeBaseInitStructure.TIM_CounterMode =
-        TIM_CounterMode_Up;
+    TIM_TimeBaseInit(TIM2, &timer);
+    TIM_TimeBaseInit(TIM4, &timer);
 
-    TIM_TimeBaseInitStructure.TIM_Period =
-        MOTOR_PWM_MAX - 1;
+    TIM_OCStructInit(&pwm);
 
-    /* 沿用原代码，按72MHz定时器时钟配置 */
-    TIM_TimeBaseInitStructure.TIM_Prescaler =
-        720 - 1;
+    pwm.TIM_OCMode = TIM_OCMode_PWM1;
+    pwm.TIM_OCPolarity = TIM_OCPolarity_High;
+    pwm.TIM_OutputState = TIM_OutputState_Enable;
+    pwm.TIM_Pulse = 0;
 
-    TIM_TimeBaseInitStructure.TIM_RepetitionCounter = 0;
+    TIM_OC1Init(TIM2, &pwm);
+    TIM_OC2Init(TIM2, &pwm);
+    TIM_OC3Init(TIM2, &pwm);
+    TIM_OC4Init(TIM2, &pwm);
 
-    TIM_TimeBaseInit(TIM2, &TIM_TimeBaseInitStructure);
-    TIM_TimeBaseInit(TIM4, &TIM_TimeBaseInitStructure);
-
-    TIM_OCStructInit(&TIM_OCInitStructure);
-
-    TIM_OCInitStructure.TIM_OCMode =
-        TIM_OCMode_PWM1;
-
-    TIM_OCInitStructure.TIM_OCPolarity =
-        TIM_OCPolarity_High;
-
-    TIM_OCInitStructure.TIM_OutputState =
-        TIM_OutputState_Enable;
-
-    TIM_OCInitStructure.TIM_Pulse = 0;
-
-    TIM_OC1Init(TIM2, &TIM_OCInitStructure);
-    TIM_OC2Init(TIM2, &TIM_OCInitStructure);
-    TIM_OC3Init(TIM2, &TIM_OCInitStructure);
-    TIM_OC4Init(TIM2, &TIM_OCInitStructure);
-
-    TIM_OC1Init(TIM4, &TIM_OCInitStructure);
-    TIM_OC2Init(TIM4, &TIM_OCInitStructure);
-    TIM_OC3Init(TIM4, &TIM_OCInitStructure);
-    TIM_OC4Init(TIM4, &TIM_OCInitStructure);
+    TIM_OC1Init(TIM4, &pwm);
+    TIM_OC2Init(TIM4, &pwm);
+    TIM_OC3Init(TIM4, &pwm);
+    TIM_OC4Init(TIM4, &pwm);
 
     TIM_Cmd(TIM2, ENABLE);
     TIM_Cmd(TIM4, ENABLE);
@@ -104,9 +89,7 @@ void Motor_PWM_Init(void)
 void Motor1_SetSpeed(uint8_t Dir, uint16_t Speed)
 {
     if (Speed > MOTOR_PWM_MAX)
-    {
         Speed = MOTOR_PWM_MAX;
-    }
 
     if (Dir == MOTOR_FORWARD)
     {
@@ -123,9 +106,7 @@ void Motor1_SetSpeed(uint8_t Dir, uint16_t Speed)
 void Motor2_SetSpeed(uint8_t Dir, uint16_t Speed)
 {
     if (Speed > MOTOR_PWM_MAX)
-    {
         Speed = MOTOR_PWM_MAX;
-    }
 
     if (Dir == MOTOR_FORWARD)
     {
@@ -142,9 +123,7 @@ void Motor2_SetSpeed(uint8_t Dir, uint16_t Speed)
 void Motor3_SetSpeed(uint8_t Dir, uint16_t Speed)
 {
     if (Speed > MOTOR_PWM_MAX)
-    {
         Speed = MOTOR_PWM_MAX;
-    }
 
     if (Dir == MOTOR_FORWARD)
     {
@@ -161,9 +140,7 @@ void Motor3_SetSpeed(uint8_t Dir, uint16_t Speed)
 void Motor4_SetSpeed(uint8_t Dir, uint16_t Speed)
 {
     if (Speed > MOTOR_PWM_MAX)
-    {
         Speed = MOTOR_PWM_MAX;
-    }
 
     if (Dir == MOTOR_FORWARD)
     {

@@ -1,0 +1,225 @@
+#include "Control.h"
+#include "HCSR04.h"
+#include "Car.h"
+#include "Track.h"
+
+volatile uint8_t g_control_mode = CONTROL_DEFAULT_MODE;
+volatile uint8_t g_control_restart;
+volatile uint8_t g_avoid_phase;
+
+static uint8_t previous_mode;
+static uint8_t wait_new_sample;
+static uint8_t obstacle_latched;
+static uint8_t recovery_pending;
+static uint32_t mode_started_ms;
+static uint32_t last_control_ms;
+static uint32_t phase_ms;
+static uint32_t recovery_ms;
+
+static void SetPhase(uint8_t phase, uint32_t now)
+{
+    Car_Stop();
+    g_avoid_phase = phase;
+    phase_ms = now;
+    recovery_pending = 0;
+}
+
+void Control_Init(uint8_t mode)
+{
+    if (mode > MODE_TRACK)
+        mode = MODE_MEASURE;
+    g_control_mode = mode;
+    previous_mode = mode;
+    g_control_restart = 0;
+    mode_started_ms = HCSR04_Millis();
+    last_control_ms = mode_started_ms;
+    wait_new_sample = 1;
+    obstacle_latched = 0;
+    SetPhase(AVOID_CRUISE, mode_started_ms);
+}
+
+static int16_t FollowPWM(int32_t error, int16_t maximum)
+{
+    int32_t pwm = error * FOLLOW_KP;
+    if (pwm < FOLLOW_MIN_PWM)
+        pwm = FOLLOW_MIN_PWM;
+    if (pwm > maximum)
+        pwm = maximum;
+    return (int16_t)pwm;
+}
+
+static void Follow(uint16_t distance)
+{
+    int32_t error = (int32_t)distance - FOLLOW_TARGET_MM;
+    int16_t pwm;
+    if (distance <= EMERGENCY_MM || distance > FOLLOW_LOST_MM)
+    {
+        Car_Stop();
+    }
+    else if (error > FOLLOW_DEADBAND_MM)
+    {
+        pwm = FollowPWM(error, FOLLOW_FORWARD_MAX);
+        Car_SetSpeed(pwm, pwm);
+    }
+    else if (error < -FOLLOW_DEADBAND_MM)
+    {
+        pwm = FollowPWM(-error, FOLLOW_REVERSE_MAX);
+        Car_SetSpeed(-pwm, -pwm);
+    }
+    else
+    {
+        Car_Stop();
+    }
+}
+
+static void StopAvoid(uint16_t distance)
+{
+    if (distance <= STOP_MM)
+        obstacle_latched = 1;
+    else if (distance >= RELEASE_MM)
+        obstacle_latched = 0;
+
+    if (obstacle_latched)
+        Car_Stop();
+    else
+        Car_SetSpeed(MOVE_PWM, MOVE_PWM);
+}
+
+static void TurnAvoid(uint16_t distance, uint32_t now)
+{
+    if (distance <= EMERGENCY_MM)
+    {
+        SetPhase(AVOID_BLOCKED, now);
+        return;
+    }
+
+    if (g_avoid_phase == AVOID_BLOCKED)
+    {
+        Car_Stop();
+        if (distance < RELEASE_MM)
+        {
+            recovery_pending = 0;
+        }
+        else if (!recovery_pending)
+        {
+            recovery_pending = 1;
+            recovery_ms = now;
+        }
+        else if ((uint32_t)(now - recovery_ms) >= AVOID_RECOVER_MS)
+        {
+            SetPhase(AVOID_CRUISE, now);
+        }
+        return;
+    }
+
+    switch (g_avoid_phase)
+    {
+    case AVOID_CRUISE:
+        if (distance <= STOP_MM)
+            SetPhase(AVOID_BRAKE, now);
+        else
+            Car_SetSpeed(MOVE_PWM, MOVE_PWM);
+        break;
+
+    case AVOID_BRAKE:
+        Car_Stop();
+        if ((uint32_t)(now - phase_ms) >= BRAKE_MS)
+        {
+            SetPhase(AVOID_TURN, now);
+            Car_SetSpeed(TURN_PWM, -TURN_PWM);
+        }
+        break;
+
+    case AVOID_TURN:
+        if ((uint32_t)(now - phase_ms) >= TURN_MS)
+            SetPhase(AVOID_SETTLE, now);
+        else
+            Car_SetSpeed(TURN_PWM, -TURN_PWM);
+        break;
+
+    case AVOID_SETTLE:
+        Car_Stop();
+        /* Require an echo completed after the new heading has settled. */
+        if ((uint32_t)(now - phase_ms) >= SETTLE_MS &&
+            (int32_t)(g_hcsr04.updated_ms - phase_ms) >= (int32_t)SETTLE_MS)
+        {
+            if (distance >= RELEASE_MM)
+                SetPhase(AVOID_CRUISE, now);
+            else
+            {
+                SetPhase(AVOID_TURN, now);
+                Car_SetSpeed(TURN_PWM, -TURN_PWM);
+            }
+        }
+        break;
+
+    default:
+        SetPhase(AVOID_BLOCKED, now);
+        break;
+    }
+}
+
+void Control_Task(void)
+{
+    uint32_t now = HCSR04_Millis();
+    uint16_t distance = g_hcsr04.distance_mm;
+    uint8_t no_target;
+    if (g_control_restart || g_control_mode != previous_mode)
+    {
+        Control_Init(g_control_mode);
+        return;
+    }
+
+    /* Map mode runs the user's original tracking on every loop. Ultrasound
+     * readings, target distance and avoidance phases cannot stop tracking. */
+    if (g_control_mode == MODE_TRACK)
+    {
+        Track_Process();
+        return;
+    }
+
+    if ((uint32_t)(now - last_control_ms) < CONTROL_PERIOD_MS)
+        return;
+    last_control_ms = now;
+
+    if (g_control_mode == MODE_MEASURE)
+    {
+        Car_Stop();
+        return;
+    }
+
+    if (wait_new_sample)
+    {
+        if ((int32_t)(g_hcsr04.updated_ms - mode_started_ms) <= 0)
+        {
+            Car_Stop();
+            return;
+        }
+        wait_new_sample = 0;
+    }
+
+    /* A completed long echo (including the handbook's 66 ms no-target
+     * pulse) is distinct from a disconnected sensor or a stuck-high echo.
+     * Avoidance can treat it as clear; following must stop on target loss. */
+    no_target = (uint8_t)(g_hcsr04.status == HCSR04_NO_TARGET &&
+        (g_control_mode == MODE_AVOID || g_control_mode == MODE_AVOID_STOP));
+    if ((!g_hcsr04.valid && !no_target) ||
+        (uint32_t)(now - g_hcsr04.updated_ms) >= SENSOR_STALE_MS)
+    {
+        Car_Stop();
+        if (g_control_mode == MODE_AVOID && g_avoid_phase != AVOID_CRUISE)
+            SetPhase(AVOID_BLOCKED, now);
+        return;
+    }
+
+    /* Internal comparison sentinel, never published as a measured distance. */
+    if (no_target)
+        distance = 0xffffu;
+    switch (g_control_mode)
+    {
+    case MODE_FOLLOW: Follow(distance); break;
+    case MODE_AVOID_STOP: StopAvoid(distance); break;
+    case MODE_AVOID: TurnAvoid(distance, now); break;
+    default: Car_Stop(); break;
+    }
+}

@@ -68,3 +68,35 @@ void Car_TrackLeftLarge(void)
     Motor2_SetSpeed(MOTOR_FORWARD, LARGE_FAST_SPEED);
     Motor3_SetSpeed(MOTOR_FORWARD, LARGE_FAST_SPEED);
 }
+
+void Car_SetSpeed(int16_t left, int16_t right)
+{
+    uint8_t left_dir;
+    uint8_t right_dir;
+    uint16_t left_speed;
+    uint16_t right_speed;
+
+    if (left > 1000)
+        left = 1000;
+    else if (left < -1000)
+        left = -1000;
+
+    if (right > 1000)
+        right = 1000;
+    else if (right < -1000)
+        right = -1000;
+
+    left_dir = left >= 0 ? MOTOR_FORWARD : MOTOR_REVERSE;
+    right_dir = right >= 0 ? MOTOR_FORWARD : MOTOR_REVERSE;
+
+    left_speed = (uint16_t)(left >= 0 ? left : -left);
+    right_speed = (uint16_t)(right >= 0 ? right : -right);
+
+    /* 左侧：电机1、电机4 */
+    Motor1_SetSpeed(left_dir, left_speed);
+    Motor4_SetSpeed(left_dir, left_speed);
+
+    /* 右侧：电机2、电机3 */
+    Motor2_SetSpeed(right_dir, right_speed);
+    Motor3_SetSpeed(right_dir, right_speed);
+}
