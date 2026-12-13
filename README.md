@@ -1,5 +1,7 @@
 # STM32：通过 WiFi 切换循迹、跟随、避障与手动遥控
 
+安卓手机遥控软件及安装步骤见 [android/CarRemote/README.md](android/CarRemote/README.md)。App 沿用下面的 Wi-Fi/TCP/ASCII 协议；原网络调试助手仍可使用。
+
 STM32F103C8T6，STM32 标准外设库，Keil ARM Compiler 5。
 各模式独立运行：地图上只循迹；空地上选择跟随、避障或无线遥控。
 当前源码默认 `MODE_WIFI_REMOTE`，上电停车，联网后可通过同一个调试助手切换所有模式。
